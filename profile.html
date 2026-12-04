@@ -828,6 +828,14 @@
  </div>
  </div>
 
+ <div class="journey-card" id="nlCard">
+ <div class="journey-title">📬 The monthly ExpatBase letter</div>
+ <div style="font-size:13.5px;line-height:1.55;color:#3B4A5E;margin-bottom:12px;">New English-speaking pros, practical tips and community news. Once a month, no spam, unsubscribe anytime.</div>
+ <button type="button" id="nlBtn" class="btn-primary" style="border:0;cursor:pointer;">Subscribe</button>
+ <span id="nlDone" style="display:none;font-size:14px;font-weight:600;color:#1D7A50;">✓ You're subscribed. See you in your inbox!</span>
+ <span id="nlErr" style="display:none;font-size:13px;color:#B42318;margin-left:10px;">Something went wrong, please try again.</span>
+ </div>
+
  <div class="subsection-label">Quick actions</div>
  <div class="qa-grid">
  <a href="index.html#listings" class="qa-card">
@@ -1620,5 +1628,28 @@ function showToast(msg, green = false) {
 </script>
 <script src="contact.js" defer></script>
 <script src="biz-promo.js" defer></script>
+<script>
+/* Newsletter opt-in for signed-in members (Google or email). Adds them to the Brevo list via /subscribe. */
+(function(){
+  var btn=document.getElementById('nlBtn'), done=document.getElementById('nlDone'), err=document.getElementById('nlErr');
+  if(!btn) return;
+  function key(){ try{ return 'eb_nl_'+((currentUser&&currentUser.email)||'').toLowerCase(); }catch(e){ return 'eb_nl_'; } }
+  function showDone(){ btn.style.display='none'; err.style.display='none'; done.style.display='inline'; }
+  function check(){ try{ if(currentUser&&currentUser.email&&localStorage.getItem(key())==='1') showDone(); }catch(e){} }
+  var tries=0, t=setInterval(function(){ check(); if(++tries>20||(typeof currentUser!=='undefined'&&currentUser)) clearInterval(t); },500);
+  btn.addEventListener('click', async function(){
+    if(typeof currentUser==='undefined'||!currentUser||!currentUser.email){ err.textContent='Please sign in first.'; err.style.display='inline'; return; }
+    var meta=currentUser.user_metadata||{};
+    btn.disabled=true; btn.textContent='Subscribing…';
+    try{
+      var r=await fetch('/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({name:meta.full_name||meta.name||'',email:currentUser.email,newsletter:true})});
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      try{ localStorage.setItem(key(),'1'); }catch(e){}
+      showDone();
+    }catch(e){ btn.disabled=false; btn.textContent='Subscribe'; err.textContent='Something went wrong, please try again.'; err.style.display='inline'; }
+  });
+})();
+</script>
 </body>
 </html>

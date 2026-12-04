@@ -7,3 +7,6 @@ node_modules/
 # carousel-generator skill (nástroj na sociálne siete, nie súčasť webu)
 .agents/
 skills-lock.json
+
+# pracovné súbory od Claude (nie sú súčasť webu, obsahujú aj kontakty partnerov)
+Claude outputs/
