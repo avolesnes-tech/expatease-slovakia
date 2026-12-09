@@ -229,7 +229,7 @@ At ReFit Fitness, we offer functional and strength training, group strength clas
   var ebAuthMember=null;
   try{ _sb.auth.getSession().then(function(res){
     var u=res&&res.data&&res.data.session&&res.data.session.user;
-    if(u){ var meta=u.user_metadata||{}; ebAuthMember={name:(meta.name||meta.full_name||(u.email||'').split('@')[0]||'you'),email:u.email,auth:true}; if(window._ebUpgradeReview){ try{window._ebUpgradeReview();}catch(_){ } } }
+    if(u){ var meta=u.user_metadata||{}; ebAuthMember={name:(meta.name||meta.full_name||(u.email||'').split('@')[0]||'you'),email:u.email,auth:true,id:u.id}; if(window._ebUpgradeReview){ try{window._ebUpgradeReview();}catch(_){ } } }
   }).catch(function(){}); }catch(_){ }
   document.getElementById('yr').textContent=new Date().getFullYear();
 
@@ -407,7 +407,7 @@ At ReFit Fitness, we offer functional and strength training, group strength clas
       if(alreadyReviewed()){msg.className='rev-msg err';msg.textContent='You’ve already reviewed this business.';return;}
       var btn=document.getElementById('revSubmit');btn.disabled=true;btn.textContent='Submitting…';
       try{
-        var r=await _sb.from('reviews').insert({business_id:b.id,business_name:b.name,reviewer_name:m.name,reviewer_email:m.email,rating:rvStars,review_text:body});
+        var r=await _sb.from('reviews').insert({business_id:b.id,business_name:b.name,reviewer_name:m.name,reviewer_email:m.email,rating:rvStars,review_text:body,user_id:(m.auth&&m.id)?m.id:null});
         if(r.error) throw r.error;
         try{localStorage.setItem(REVKEY,'1');}catch(_){ }
         document.getElementById('revForm').innerHTML='<div class="rev-empty">Thank you! Your review is now live. ✅</div>';

@@ -10,3 +10,6 @@ skills-lock.json
 
 # pracovné súbory od Claude (nie sú súčasť webu, obsahujú aj kontakty partnerov)
 Claude outputs/
+
+# deploy build folder
+.deploy/

@@ -4956,8 +4956,7 @@
  reviewer_name: currentMember?.name || null,
  reviewer_email: currentMember?.email || null,
  rating: selectedStars,
- body: text,
- status: 'pending'
+ review_text: text
  });
  if (error) throw error;
  } catch(e) {
@@ -4969,7 +4968,7 @@
 
  btn.disabled = false; btn.textContent = 'Submit review';
  closeReview();
- showToast('Thank you! Your review will appear after moderation.', true);
+ showToast('Thank you! Your review is now live.', true);
  }
 
  // ─── PLATFORM REVIEW ───
@@ -5008,13 +5007,12 @@
  btn.disabled = true; btn.textContent = 'Submitting…';
  try {
  await _sb.from('reviews').insert({
- business_id: 'expatbase',
+ business_id: null,
  business_name: 'ExpatBase Slovakia',
  reviewer_name: currentMember?.name || null,
  reviewer_email: currentMember?.email || null,
  rating: platformStars,
- body: text,
- status: 'pending',
+ review_text: text,
  });
  } catch(_) {}
  closePlatformReview();
