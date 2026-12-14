@@ -255,6 +255,7 @@ var DISTRICTS_BA = ['Staré Mesto','Ružinov','Nové Mesto','Karlova Ves','Petr�
   }
   /* ── optional ?sub=<subcategory> from the homepage search ── */
   var SUBNOTE = '';
+  var INIT_SUB = '';
   function norm(t) {
     return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   }
@@ -268,8 +269,11 @@ var DISTRICTS_BA = ['Staré Mesto','Ružinov','Nové Mesto','Karlova Ves','Petr�
     });
     var all = '<a href="' + location.pathname.split('/').pop() + '">Show all in this category</a>';
     if (hit.length) {
+      // keep every listing loaded; the filter is preselected instead,
+      // so the visitor can widen the search without reloading
+      INIT_SUB = want;
       SUBNOTE = 'Showing: <strong>' + esc(sub) + '</strong> \u00b7 ' + all;
-      return hit;
+      return rows;
     }
     SUBNOTE = rows.length
       ? 'No <strong>' + esc(sub) + '</strong> listed yet \u2014 here is everyone in this category.'
@@ -308,7 +312,7 @@ var DISTRICTS_BA = ['Staré Mesto','Ružinov','Nové Mesto','Karlova Ves','Petr�
       }
       setupTracking(holder);
       wireLogoFallback(holder);
-      if (!LATEST) wireFilters(holder);
+      if (!LATEST) wireFilters(holder, rows);
     } else if (LATEST) {
       var sec = grid.closest ? grid.closest('section') : null;
       if (sec) sec.style.display = 'none';
@@ -320,76 +324,205 @@ var DISTRICTS_BA = ['Staré Mesto','Ružinov','Nové Mesto','Karlova Ves','Petr�
     }
   }
   /* ── client-side filtering of the rendered category cards ──
-     Wires the page's own filter controls (specialization/service select,
-     district select, language pills, reset) to show/hide listings.
-     Generic across category pages; safe to no-op when controls are absent. */
+     Builds the filter controls from the real listings (so every option
+     always has at least one match), keeps the desktop bar and the mobile
+     drawer in sync, and shows/hides cards. */
   function updateResultsCount(n) {
     var el = document.querySelector('[data-eb-results]');
     if (!el) return;
     var noun = el.getAttribute('data-eb-noun') || 'listings';
     var scope = el.getAttribute('data-eb-scope') || 'in Bratislava';
     var bar = el.closest('.results-bar');
-    if (n > 0) {
-      el.innerHTML = 'Showing <strong>' + n + ' ' + noun + '</strong> ' + scope;
-      if (bar) bar.style.display = '';
-    } else {
-      el.innerHTML = 'No matching ' + noun + ' ' + scope;
-      if (bar) bar.style.display = '';
-    }
+    el.innerHTML = n > 0
+      ? 'Showing <strong>' + n + ' ' + noun + '</strong> ' + scope
+      : 'No matching ' + noun + ' ' + scope;
+    if (bar) bar.style.display = '';
   }
-  var LANGMAP = { en: 'english', de: 'german', ua: 'ukrainian', hu: 'hungarian',
-    es: 'spanish', it: 'italian', fr: 'french', ru: 'russian', sk: 'slovak' };
-  function wireFilters(holder) {
-    var specSel = document.getElementById('filterService')
-      || document.getElementById('filterSpecialty');
-    var distSel = document.getElementById('filterDistrict');
-    var pills = Array.prototype.slice.call(document.querySelectorAll('.lang-pill[data-lang]'));
-    var reset = document.getElementById('filterReset');
-    if (!specSel && !distSel && !pills.length) return;
+  var TYPE_LABEL = {
+    'Doctors & Specialists': 'Specialty', 'Lawyers & Legal': 'Practice area',
+    'Handymen': 'Trade', 'Sports & Leisure': 'Activity', 'Banks & Finance': 'Type',
+    'Real Estate': 'Type', 'Schools & Learning': 'Type'
+  };
+  var LANGNAME = { german: 'German', ukrainian: 'Ukrainian', russian: 'Russian',
+    hungarian: 'Hungarian', french: 'French', italian: 'Italian', spanish: 'Spanish',
+    polish: 'Polish', czech: 'Czech', arabic: 'Arabic', chinese: 'Chinese' };
+  function isWide(d) {
+    d = norm(d);
+    return d.indexOf('wide') !== -1 || d === 'citywide' || d === 'bratislava';
+  }
+  function wireFilters(holder, rows) {
+    var desk = document.querySelector('.filter-desktop');
+    var drawer = document.getElementById('filterDrawer');
+    if (!desk && !drawer) return;
+
+    /* options straight from the data, with counts */
+    var subs = {}, dists = {}, langs = {};
+    rows.forEach(function (b) {
+      var seen = {};
+      (Array.isArray(b.subcategories) ? b.subcategories : []).filter(Boolean).forEach(function (s) {
+        var k = norm(s);
+        if (seen[k]) return; seen[k] = 1;
+        if (!subs[k]) subs[k] = { label: s, n: 0 };
+        subs[k].n++;
+      });
+      if (b.district && !isWide(b.district)) {
+        var dk = norm(b.district);
+        if (!dists[dk]) dists[dk] = { label: b.district, n: 0 };
+        dists[dk].n++;
+      }
+      var ls = {};
+      (Array.isArray(b.languages) ? b.languages : []).forEach(function (l) {
+        var lk = norm(l);
+        if (LANGNAME[lk] && !ls[lk]) { ls[lk] = 1; langs[lk] = (langs[lk] || 0) + 1; }
+      });
+    });
+    var typeKeys = Object.keys(subs).sort(function (a, b) {
+      if (a === 'other') return 1; if (b === 'other') return -1;
+      return subs[a].label.localeCompare(subs[b].label);
+    });
+    var distKeys = Object.keys(dists).sort(function (a, b) {
+      if (a === 'online') return 1; if (b === 'online') return -1;
+      return dists[a].label.localeCompare(dists[b].label);
+    });
+    var langKeys = Object.keys(langs).sort(function (a, b) { return langs[b] - langs[a]; });
+    var showType = typeKeys.length > 1, showDist = distKeys.length > 1, showLang = langKeys.length > 0;
+    var typeLabel = TYPE_LABEL[CATEGORY] || 'Service';
+
+    function sel(kind, label, keys, src, all) {
+      return '<select class="filter-select" data-ebf="' + kind + '" aria-label="Filter by ' + esc(label.toLowerCase()) + '"><option value="">' + all + '</option>' +
+        keys.map(function (k) {
+          return '<option value="' + esc(k) + '">' + esc(src[k].label) + (kind === 'type' ? ' (' + src[k].n + ')' : '') + '</option>';
+        }).join('') + '</select>';
+    }
+    function pills() {
+      return '<div class="lang-pills" role="group" aria-label="Also speaks">' +
+        langKeys.map(function (k) {
+          return '<button type="button" class="lang-pill" aria-pressed="false" data-ebf-lang="' + k + '">' + LANGNAME[k] + '</button>';
+        }).join('') + '</div>';
+    }
+    var parts = [];
+    if (showType) parts.push([typeLabel, sel('type', typeLabel, typeKeys, subs, 'All')]);
+    if (showDist) parts.push(['District', sel('dist', 'District', distKeys, dists, 'All districts')]);
+    if (showLang) parts.push(['Also speaks', pills()]);
+
+    var fbar = document.getElementById('filterBar');
+    if (!parts.length) { if (fbar) fbar.style.display = 'none'; return; }
+
+    /* desktop bar */
+    if (desk) {
+      desk.innerHTML = parts.map(function (p) {
+        return '<div class="filter-group"><span class="filter-label">' + esc(p[0]) + '</span>' + p[1] + '</div>';
+      }).join('');
+    }
+    var oldReset = document.getElementById('filterReset');
+    var reset = document.createElement('button');
+    reset.type = 'button'; reset.className = 'filter-reset'; reset.id = 'filterReset';
+    reset.textContent = 'Reset filters';
+    if (oldReset && oldReset.parentNode) oldReset.parentNode.replaceChild(reset, oldReset);
+    else if (desk && desk.parentNode) desk.parentNode.appendChild(reset);
+
+    /* mobile drawer */
+    var applyBtn = drawer ? drawer.querySelector('.drawer-apply') : null;
+    if (drawer) {
+      Array.prototype.forEach.call(drawer.querySelectorAll('.drawer-section, .ebf-drawer-reset'), function (s) {
+        s.parentNode.removeChild(s);
+      });
+      var box = document.createElement('div');
+      box.innerHTML = parts.map(function (p) {
+        return '<div class="drawer-section"><div class="drawer-section-title">' + esc(p[0]) + '</div>' +
+          p[1].replace('class="filter-select"', 'class="filter-select" style="width:100%"') + '</div>';
+      }).join('') +
+        '<button type="button" class="ebf-drawer-reset" style="display:block;margin:0 auto 14px;background:none;border:0;color:#1A4F8A;font:600 .9rem \'DM Sans\',system-ui,sans-serif;text-decoration:underline;cursor:pointer">Reset filters</button>';
+      while (box.firstChild) drawer.insertBefore(box.firstChild, applyBtn || null);
+      if (applyBtn) {
+        applyBtn.addEventListener('click', function () {
+          setTimeout(function () {
+            var y = holder.getBoundingClientRect().top + window.pageYOffset - 140;
+            window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+          }, 50);
+        });
+      }
+    }
+
+    /* no-match message */
+    var nomatch = document.createElement('div');
+    nomatch.className = 'ebl-empty';
+    nomatch.style.display = 'none';
+    nomatch.innerHTML = '<h3>No matches</h3><p>Nobody fits all of these filters yet. Try removing one.</p>' +
+      '<a href="#" class="ebf-reset-link">Reset filters</a>';
+    holder.parentNode.insertBefore(nomatch, holder.nextSibling);
+
+    var state = { type: (INIT_SUB && subs[INIT_SUB]) ? INIT_SUB : '', dist: '', langs: {} };
+    var mobBtn = document.getElementById('filterMobileBtn');
+
+    function sync() {
+      Array.prototype.forEach.call(document.querySelectorAll('select[data-ebf]'), function (s) {
+        s.value = state[s.getAttribute('data-ebf')] || '';
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-ebf-lang]'), function (p) {
+        var on = !!state.langs[p.getAttribute('data-ebf-lang')];
+        p.classList.toggle('active', on);
+        p.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
     function apply() {
-      var spec = specSel ? norm(specSel.value) : '';
-      var dist = distSel ? norm(distSel.value) : '';
-      var langs = pills.filter(function (p) { return p.classList.contains('active'); })
-        .map(function (p) { return p.getAttribute('data-lang'); });
       var cards = holder.querySelectorAll('.ebl-card');
       var shown = 0;
       for (var i = 0; i < cards.length; i++) {
         var c = cards[i];
-        var subs = (c.getAttribute('data-eb-subs') || '').split('|');
+        var csubs = (c.getAttribute('data-eb-subs') || '').split('|');
         var clangs = (c.getAttribute('data-eb-langs') || '').split('|');
-        var eng = c.getAttribute('data-eb-eng') === '1';
         var cd = c.getAttribute('data-eb-district') || '';
         var ok = true;
-        if (spec) ok = subs.indexOf(spec) !== -1;
-        if (ok && dist) {
-          ok = (!cd || cd.indexOf('wide') !== -1) ? true : cd.indexOf(dist) !== -1;
-        }
-        if (ok && langs.length) {
-          ok = langs.every(function (lg) {
-            if (lg === 'en') return eng || clangs.indexOf('english') !== -1;
-            return clangs.indexOf(LANGMAP[lg] || lg) !== -1;
-          });
-        }
+        if (state.type) ok = csubs.indexOf(state.type) !== -1;
+        if (ok && state.dist) ok = cd === state.dist || (state.dist !== 'online' && isWide(cd));
+        if (ok) for (var lk in state.langs) if (clangs.indexOf(lk) === -1) { ok = false; break; }
         c.style.display = ok ? '' : 'none';
         if (ok) shown++;
       }
       updateResultsCount(shown);
+      nomatch.style.display = shown ? 'none' : '';
+      holder.style.display = shown ? '' : 'none';
+      var active = (state.type ? 1 : 0) + (state.dist ? 1 : 0) + Object.keys(state.langs).length;
+      if (applyBtn) applyBtn.textContent = shown ? 'Show ' + shown + (shown === 1 ? ' result' : ' results') : 'No matches';
+      if (mobBtn) {
+        var badge = mobBtn.querySelector('.ebf-count');
+        if (!badge) { badge = document.createElement('span'); badge.className = 'ebf-count'; mobBtn.appendChild(badge); }
+        badge.textContent = active ? ' (' + active + ')' : '';
+      }
     }
-    if (specSel) specSel.addEventListener('change', apply);
-    if (distSel) distSel.addEventListener('change', apply);
-    pills.forEach(function (p) { p.addEventListener('click', function () { setTimeout(apply, 0); }); });
-    if (reset) reset.addEventListener('click', function () {
-      setTimeout(function () {
-        if (specSel) specSel.value = '';
-        if (distSel) distSel.value = '';
-        // restore default: English pill active, others off
-        pills.forEach(function (p) {
-          p.classList.toggle('active', p.getAttribute('data-lang') === 'en');
-        });
-        apply();
-      }, 0);
+    function userChanged() {
+      var note = document.querySelector('.ebl-subnote');
+      if (note) note.parentNode.removeChild(note);
+      sync(); apply();
+    }
+    function resetAll() { state.type = ''; state.dist = ''; state.langs = {}; userChanged(); }
+
+    [desk, drawer].forEach(function (c) {
+      if (!c) return;
+      c.addEventListener('change', function (e) {
+        var k = e.target.getAttribute && e.target.getAttribute('data-ebf');
+        if (!k) return;
+        state[k] = e.target.value;
+        userChanged();
+      });
+      c.addEventListener('click', function (e) {
+        var p = e.target.closest('[data-ebf-lang]');
+        if (p) {
+          e.preventDefault(); e.stopPropagation();
+          var k = p.getAttribute('data-ebf-lang');
+          if (state.langs[k]) delete state.langs[k]; else state.langs[k] = 1;
+          userChanged();
+          return;
+        }
+        if (e.target.closest('.ebf-drawer-reset')) { e.preventDefault(); resetAll(); }
+      });
     });
-    apply();
+    reset.addEventListener('click', resetAll);
+    nomatch.addEventListener('click', function (e) {
+      if (e.target.closest('.ebf-reset-link')) { e.preventDefault(); resetAll(); }
+    });
+    sync(); apply();
   }
   function load() {
     var url = LATEST
